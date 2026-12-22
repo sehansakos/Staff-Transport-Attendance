@@ -53,8 +53,10 @@
     <button id="camBtn" class="btn primary wide">Start camera</button>
 
     <div id="result" class="result idle">
+      <div id="resSeat" class="res-seat hidden"><small>SEAT</small><span id="resSeatNo">–</span></div>
       <div id="resTitle" class="res-title">Ready</div>
       <div id="resSub" class="res-sub">Scan an employee QR card</div>
+      <div id="resInfo" class="res-info hidden"></div>
       <div id="resPay" class="res-pay hidden"></div>
     </div>
 
@@ -81,11 +83,32 @@
   <!-- ============ MENU ============ -->
   <div id="menu" class="sheet hidden">
     <div class="sheet-inner">
+      <button id="pickBtn" class="btn wide">📋 Pickup list (this trip)</button>
+      <button id="seatMapBtn" class="btn wide">💺 Seat map (this trip)</button>
       <button id="syncNowBtn" class="btn wide">Sync now</button>
       <button id="rosterBtn" class="btn wide">Refresh employee list</button>
       <button id="logoutBtn" class="btn danger wide">Log out</button>
       <button id="closeMenuBtn" class="btn ghost wide">Close</button>
       <p id="rosterInfo" class="small muted"></p>
+    </div>
+  </div>
+
+  <!-- ============ SEAT MAP ============ -->
+  <div id="seatSheet" class="sheet hidden">
+    <div class="sheet-inner seat-inner">
+      <div class="seat-head"><b id="seatTitle">Seat map</b><button id="closeSeatBtn" class="icon-btn dark" aria-label="Close">✕</button></div>
+      <div class="seat-legend"><span><i class="sw taken"></i>On board</span><span><i class="sw reserved"></i>Monthly seat, not on yet</span><span><i class="sw free"></i>Free</span></div>
+      <div id="seatGrid" class="seat-grid"></div>
+      <p id="seatInfo" class="small muted"></p>
+    </div>
+  </div>
+
+  <!-- ============ PICKUP LIST ============ -->
+  <div id="pickSheet" class="sheet hidden">
+    <div class="sheet-inner seat-inner">
+      <div class="seat-head"><b id="pickTitle">Pickup list</b><button id="closePickBtn" class="icon-btn dark" aria-label="Close">✕</button></div>
+      <p id="pickInfo" class="small muted" style="margin:4px 0 10px"></p>
+      <ol id="pickList" class="pick"></ol>
     </div>
   </div>
 

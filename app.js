@@ -81,6 +81,140 @@
     return { cls: 'overdue', text: 'OVERDUE ' + money(emp.balance) };
   }
 
+  /* ---------------- seats ---------------- */
+  function seatPlan() { return (session && session.seatPlan) || null; }
+  function bookingsFor() { return []; }   // (v4 trip bookings replaced by monthly seats)
+
+  /* ---------------- stops & daily travel confirmations ---------------- */
+  function storeDayInfo(r) {
+    if (r.stops) save('tqa_stops', r.stops);
+    if (r.travelToday) save('tqa_travel_today', r.travelToday);
+    if (r.warnUnconfirmed !== undefined && session) { session.warnUnconfirmed = r.warnUnconfirmed; save(KEYS.session, session); }
+  }
+  function stopLabel(name) {
+    if (!name) return '';
+    const s = (load('tqa_stops', []) || []).find(x => x.name.toUpperCase() === String(name).toUpperCase());
+    return s ? s.no + '. ' + s.name : name;
+  }
+  // true / false / null (= did not answer)
+  function confirmedFor(empId, date, trip) {
+    const t = load('tqa_travel_today', null);
+    if (!t || t.date !== date) return null;
+    const x = (t.list || []).find(r => String(r[0]).toUpperCase() === String(empId).toUpperCase());
+    if (!x) return null;
+    return trip === 'Morning' ? !!x[1] : !!x[2];
+  }
+  function legText(emp, trip) {
+    if (!emp || (!emp.getOn && !emp.getOff)) return '';
+    const a = trip === 'Morning' ? emp.getOn : emp.getOff, b = trip === 'Morning' ? emp.getOff : emp.getOn;
+    return '🚏 ' + (stopLabel(a) || '?') + '  →  ' + (stopLabel(b) || '?');
+  }
+  function showInfo(emp, trip, date) {
+    const el = $('resInfo');
+    if (!emp) { el.className = 'res-info hidden'; return; }
+    const leg = legText(emp, trip);
+    const c = confirmedFor(emp.id, date, trip);
+    const warn = session.warnUnconfirmed !== false && c !== true
+      ? '<span class="warnc">⚠ ' + (c === false ? 'Said NOT coming on the ' : 'Did not confirm the ') + trip.toLowerCase() + ' trip</span>' : '';
+    if (!leg && !warn) { el.className = 'res-info hidden'; return; }
+    el.innerHTML = escapeHtml(leg) + warn;
+    el.className = 'res-info';
+    return c;
+  }
+
+  function renderPickList() {
+    const date = todayKey(), trip = tripOf();
+    const stops = load('tqa_stops', []) || [];
+    const t = load('tqa_travel_today', null);
+    const scanned = {};
+    history.forEach(h => { if (h.ok && h.date === date && h.trip === trip) scanned[String(h.empId).toUpperCase()] = h.seat || true; });
+    const st = load('tqa_seats_today', null);
+    if (st && st.date === date) ((st.trips || {})[trip] || []).forEach(r => { scanned[String(r[1]).toUpperCase()] = r[0] || true; });
+    const groups = {}, order = (trip === 'Morning' ? stops : stops.slice().reverse()).map(s => s.name);
+    let coming = 0;
+    Object.keys(roster.byId || {}).forEach(k => {
+      const e = roster.byId[k];
+      if (String(e.bus).toUpperCase() !== session.busId) return;
+      if (confirmedFor(e.id, date, trip) !== true) return;
+      coming++;
+      const at = trip === 'Morning' ? e.getOn : e.getOff;
+      const key = (stops.find(s => s.name.toUpperCase() === String(at || '').toUpperCase()) || {}).name || at || '(no stop set)';
+      (groups[key] = groups[key] || []).push(e);
+    });
+    const names = Object.keys(groups).sort((a, b) => { const i = order.indexOf(a), j = order.indexOf(b); return (i < 0 ? 999 : i) - (j < 0 ? 999 : j); });
+    const onBoard = Object.keys(scanned).length;
+    $('pickTitle').textContent = 'Pickup list · ' + trip;
+    $('pickInfo').textContent = (t && t.date === date ? coming + ' confirmed · ' : 'Confirmations not downloaded yet · ') + onBoard + ' on board. ✓ = scanned.';
+    $('pickList').innerHTML = names.map(nm => {
+      const s = stops.find(x => x.name === nm);
+      const ppl = groups[nm].sort((a, b) => a.name.localeCompare(b.name));
+      const done = ppl.filter(p => scanned[p.id.toUpperCase()]).length;
+      return '<li><div class="stp"><span>' + (s ? '<span class="n">' + s.no + '</span>' : '') + escapeHtml(nm) +
+        (s && (trip === 'Morning' ? s.mt : s.et) ? ' <span class="muted small">' + escapeHtml(trip === 'Morning' ? s.mt : s.et) + '</span>' : '') +
+        '</span><span>' + done + '/' + ppl.length + '</span></div><div class="ppl">' +
+        ppl.map(p => '<span class="' + (scanned[p.id.toUpperCase()] ? 'on' : '') + '">' + (scanned[p.id.toUpperCase()] ? '✓ ' : '') + escapeHtml(p.name) +
+          (p.seat ? ' #' + p.seat : '') + '</span>').join('') + '</div></li>';
+    }).join('') || '<li class="muted">Nobody confirmed this trip yet.</li>';
+  }
+  function takenSeats(date, trip) {
+    const t = {};
+    // seats the server already knows about (scanned by another phone, or before a re-login)
+    const st = load('tqa_seats_today', null);
+    if (st && st.date === date) (st.trips[trip] || []).forEach(([seat, empId, name]) => { if (seat) t[seat] = { empId, name, ok: true }; });
+    history.forEach(h => { if (h.ok && h.date === date && h.trip === trip && h.seat) t[h.seat] = h; });
+    return t;
+  }
+  // Same rule as the server: own fixed seat, else the next free pool seat (from the back)
+  function pickSeat(emp, empId, date, trip) {
+    const p = seatPlan();
+    if (!p) return 0;
+    const id = emp ? emp.id : empId;
+    if (emp && emp.seat && String(emp.bus).toUpperCase() === session.busId && p.fixed[emp.seat] === emp.id) return emp.seat;
+    const taken = takenSeats(date, trip);
+    const own = Object.keys(taken).find(k => String(taken[k].empId).toUpperCase() === String(id).toUpperCase());
+    if (own) return Number(own);
+    // seat booked in the employee portal?
+    const bks = bookingsFor(date, trip);
+    const mine = bks.find(b => String(b.empId || b[1]).toUpperCase() === String(id).toUpperCase());
+    if (mine && !taken[mine[0]]) return mine[0];
+    const bookedByOthers = {};
+    bks.forEach(b => { bookedByOthers[b[0]] = 1; });
+    return (p.pool || []).find(x => !taken[x] && !bookedByOthers[x]) || 0;
+  }
+  function showSeat(seat) {
+    const el = $('resSeat');
+    if (seat === null || seat === undefined || !seatPlan()) { el.className = 'res-seat hidden'; return; }
+    el.className = 'res-seat' + (seat ? '' : ' stand');
+    $('resSeatNo').textContent = seat ? seat : 'No free seat';
+  }
+
+  function renderSeatMap() {
+    const p = seatPlan();
+    if (!p) { $('seatGrid').innerHTML = ''; $('seatInfo').textContent = 'Seat plan not downloaded yet – refresh the employee list.'; return; }
+    const date = todayKey(), trip = tripOf();
+    const taken = takenSeats(date, trip);
+    const booked = {};
+    bookingsFor(date, trip).forEach(b => { booked[b[0]] = b; });
+    let html = '', onBoard = 0, reserved = 0, bookedN = 0;
+    for (let i = 1; i <= p.capacity; i++) {
+      const tk = taken[i];
+      const holderId = p.fixed[i];
+      const holder = holderId ? roster.byId[String(holderId).toUpperCase()] : null;
+      let cls = 'free', label = 'free';
+      const bk = booked[i];
+      if (tk) { cls = 'taken'; label = tk.name || tk.empId; onBoard++; }
+      else if (holderId) { cls = 'reserved'; label = holder ? holder.name : holderId; reserved++; }
+      else if (bk) { cls = 'booked'; label = '📌 ' + (bk[2] || bk[1]); bookedN++; }
+      html += '<div class="seat ' + cls + '"><b>' + i + '</b><span class="nm">' + escapeHtml(label) + '</span></div>';
+      if (i % 4 === 2) html += '<div class="aisle"></div>';
+    }
+    $('seatGrid').innerHTML = html;
+    $('seatTitle').textContent = 'Seat map · ' + session.busId + ' · ' + trip;
+    const standing = history.filter(h => h.ok && h.date === date && h.trip === trip && !h.seat).length;
+    $('seatInfo').textContent = onBoard + ' seated · ' + reserved + ' fixed seats still empty · ' + bookedN + ' booked, not on yet · ' +
+      Math.max(0, p.capacity - onBoard - reserved - bookedN) + ' free' + (standing ? ' · ' + standing + ' standing' : '');
+  }
+
   function parseCode(code) {
     const c = String(code || '').trim();
     let m = c.match(/^TRP\|([A-Za-z0-9_-]{1,20})\|([A-Za-z0-9]{4,20})$/);
@@ -136,6 +270,8 @@
     box.className = 'result ' + kind;
     $('resTitle').textContent = title;
     $('resSub').textContent = sub || '';
+    showSeat(null);
+    $('resInfo').className = 'res-info hidden';
     const rp = $('resPay');
     if (badge) { rp.textContent = badge.text; rp.className = 'res-pay ' + badge.cls; }
     else rp.className = 'res-pay hidden';
@@ -146,7 +282,9 @@
       $('resTitle').textContent = 'Ready';
       $('resSub').textContent = 'Scan the next card';
       $('resPay').className = 'res-pay hidden';
-    }, collectEmp ? 6000 : 3500);
+      $('resSeat').className = 'res-seat hidden';
+      $('resInfo').className = 'res-info hidden';
+    }, collectEmp ? 7000 : 5000);
   }
 
   function showCollect(emp) {
@@ -208,7 +346,7 @@
     const scanHtml = items.map(h => {
       const cls = h.pending && h.ok ? 'pending' : (h.ok ? (h.status === 'BOARDED_OTHER_BUS' ? 'warn' : 'ok') : 'bad');
       const label = h.pending ? 'saved' : (h.status || '');
-      return '<li class="' + cls + '"><span>' + escapeHtml(h.time) + ' · <b>' + escapeHtml(h.name || h.empId) +
+      return '<li class="' + cls + '"><span>' + (h.ok && h.seat ? '<span class="seatno">' + h.seat + '</span>' : '') + escapeHtml(h.time) + ' · <b>' + escapeHtml(h.name || h.empId) +
         '</b> <span class="muted">' + escapeHtml(h.empId) + '</span></span><span class="st">' + escapeHtml(label.replace(/_/g, ' ')) + '</span></li>';
     });
     // merge scans and payments by time, newest first
@@ -244,7 +382,7 @@
         busId: r.bus.id, pin: pin, busNumber: r.bus.number, route: r.bus.route,
         company: r.settings.company, cutoff: r.settings.cutoff, allowManual: r.settings.allowManual,
         allowCollect: r.settings.allowCollect !== false, blockOverdue: !!r.settings.blockOverdue,
-        currency: r.settings.currency || 'Rs.',
+        currency: r.settings.currency || 'Rs.', seatPlan: r.seatPlan || null,
       };
       save(KEYS.session, session);
       $('loginMsg').textContent = 'Downloading employee list…';
@@ -272,6 +410,9 @@
           if (e) billRideLocally(e, todayKey(new Date(q.ts)));
         });
         roster = { byId: byId, updated: Date.now() };
+        if (r.seatPlan && session) { session.seatPlan = r.seatPlan; save(KEYS.session, session); }
+        if (r.seatsToday) save('tqa_seats_today', r.seatsToday);
+        storeDayInfo(r);
         save(KEYS.roster, roster);
       } else if (r.error === 'AUTH') {
         forceLogout('PIN changed – please log in again.');
@@ -335,7 +476,9 @@
       const empId = emp ? emp.id : p.empId;
       const dup = history.some(h => h.ok && h.empId.toUpperCase() === empId.toUpperCase() && h.date === date && h.trip === trip);
       if (dup) {
+        const prev = history.filter(h => h.ok && h.empId.toUpperCase() === empId.toUpperCase() && h.date === date && h.trip === trip).pop();
         showResult('warn', 'Already scanned', (emp ? emp.name : empId) + ' · ' + trip + ' trip', payBadge(emp));
+        if (prev) showSeat(prev.seat || 0);
         if (emp) showCollect(emp);
         return;
       }
@@ -359,8 +502,9 @@
       }
     }
 
+    const seat = ok ? pickSeat(emp, p.empId, date, trip) : 0;
     const scan = {
-      clientId: uuid(), code: code, ts: d.toISOString(), offline: !navigator.onLine,
+      clientId: uuid(), code: code, ts: d.toISOString(), offline: !navigator.onLine, seat: seat || '',
       lat: lastPos ? lastPos.lat : '', lng: lastPos ? lastPos.lng : '',
     };
     queue.push(scan);
@@ -368,11 +512,13 @@
 
     history.push({
       clientId: scan.clientId, empId: emp ? emp.id : p.empId, name: emp ? emp.name : '',
-      date: date, trip: trip, time: timeStr(d), t: d.getTime(), ok: ok, status: status, pending: true,
+      date: date, trip: trip, time: timeStr(d), t: d.getTime(), ok: ok, status: status, pending: true, seat: seat,
     });
     save(KEYS.history, history);
 
+    if (ok && emp && session.warnUnconfirmed !== false && confirmedFor(emp.id, date, trip) !== true && kind === 'ok') kind = 'warn';
     showResult(kind, title, sub, emp && (ok || status === 'BLOCKED_UNPAID') ? payBadge(emp) : null);
+    if (ok) { showSeat(seat); showInfo(emp, trip, date); }
     if (emp && (ok || status === 'BLOCKED_UNPAID')) showCollect(emp);
     render();
     sync();
@@ -456,6 +602,10 @@
           h.ok = x.ok;
           if (x.name) h.name = x.name;
           if (x.pay) applyServerPay(h.empId, x.pay);
+          if (x.ok && x.seat !== undefined && x.seat !== h.seat) {
+            h.seat = x.seat;
+            if (Date.now() - h.t < 20000) { $('resTitle').textContent = h.name || h.empId; showSeat(h.seat); }
+          }
           // Server rejected something that looked fine locally (e.g. employee made inactive)
           if (!x.ok && x.status !== 'DUPLICATE' && Date.now() - lastCodeAt < 15000) {
             showResult('bad', x.status.replace(/_/g, ' '), (x.name || h.empId) + (x.message ? ' – ' + x.message : ''));
@@ -504,6 +654,10 @@
     lastCode = ''; // allow re-entering the same ID on purpose
     handleCode(v, v.indexOf('|') !== -1 ? 'keyboard' : 'manual');
   });
+  $('pickBtn').addEventListener('click', () => { $('menu').classList.add('hidden'); renderPickList(); $('pickSheet').classList.remove('hidden'); refreshSeats(); });
+  $('closePickBtn').addEventListener('click', () => $('pickSheet').classList.add('hidden'));
+  $('seatMapBtn').addEventListener('click', () => { $('menu').classList.add('hidden'); renderSeatMap(); $('seatSheet').classList.remove('hidden'); refreshSeats(); });
+  $('closeSeatBtn').addEventListener('click', () => $('seatSheet').classList.add('hidden'));
   $('collectForm').addEventListener('submit', onCollect);
   $('collectSkip').addEventListener('click', hideCollect);
   $('collectQuick').addEventListener('click', (e) => {
@@ -528,6 +682,20 @@
 
   setInterval(() => { if (session) { sync(); render(); } }, CFG.SYNC_INTERVAL_MS || 15000);
   setInterval(() => { if (session) refreshRoster(); }, 6 * 3600000);
+  // seats & bookings change during the day – light refresh every 2 minutes
+  async function refreshSeats() {
+    if (!session || !navigator.onLine) return;
+    try {
+      const r = await api('busSeats', auth(), 20000);
+      if (!r.ok) return;
+      if (r.seatPlan) { session.seatPlan = r.seatPlan; save(KEYS.session, session); }
+      if (r.seatsToday) save('tqa_seats_today', r.seatsToday);
+      storeDayInfo(r);
+      if (!$('seatSheet').classList.contains('hidden')) renderSeatMap();
+      if (!$('pickSheet').classList.contains('hidden')) renderPickList();
+    } catch (e) { /* offline */ }
+  }
+  setInterval(refreshSeats, 120000);
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

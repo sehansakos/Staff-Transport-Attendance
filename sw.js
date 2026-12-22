@@ -1,5 +1,5 @@
 // Offline cache for the scanner app shell. Bump the version when you change files.
-const CACHE = 'bus-scanner-v2';
+const CACHE = 'bus-scanner-v5';
 const FILES = [
   './', './index.html', './styles.css', './app.js', './config.js', './manifest.json',
   './vendor/html5-qrcode.min.js', './icons/icon-192.png', './icons/icon-512.png',

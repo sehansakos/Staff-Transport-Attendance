@@ -59,6 +59,7 @@
       return qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
     }
 
+    const bookUrl = location.host + location.pathname.replace(/cards\.html$/, 'book.html');
     function render() {
       if (!data) return;
       const bus = $('busFilter').value;
@@ -78,7 +79,7 @@
               ${e.pickup ? 'Pickup: ' + esc(e.pickup) : ''}
             </div>
           </div>
-          <div class="right">${qrSvg(e.qr)}<div class="hint">Scan when boarding</div></div>
+          <div class="right">${qrSvg(e.qr)}<div class="hint">Scan when boarding<br>Seat &amp; travel: ${esc(bookUrl)}</div></div>
         </div>`).join('');
       $('msg').textContent = list.length + ' card(s) ready. Use Ctrl+P / Print. Set margins to "Default" and scale to 100%.';
     }

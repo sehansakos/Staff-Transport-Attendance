@@ -204,6 +204,21 @@
       <div class="tbl-wrap"><table id="busTable" class="stack"></table></div>
     </section>
 
+    <!-- ===== Tomorrow's travel ===== -->
+    <style>
+      .tt { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+      .tt div { background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+      .tt b { font-size: 15px; } .tt .n { display: flex; gap: 14px; margin-top: 4px; font-size: 13px; color: var(--ink-2); }
+      .tt .n span b { font-family: "Red Hat Display", sans-serif; font-size: 22px; color: var(--ink); }
+    </style>
+    <section class="card section" id="ttSection">
+      <div class="row-head">
+        <div><h2>Tomorrow's travel</h2><p class="sub">Employees who confirmed morning / evening on the employee page.</p></div>
+        <a class="btn light" href="admin.html#travel" style="display:inline-flex;align-items:center;text-decoration:none">Pickup lists, seats, routes ↗</a>
+      </div>
+      <div class="tt" id="ttGrid"></div>
+    </section>
+
     <!-- ===== Employees ===== -->
     <style>
       .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
@@ -361,7 +376,7 @@
       $('kRides').textContent = k.ridesMonth.toLocaleString('en-US');
       const serviceDays = D.daily.filter(d => d.morning + d.evening > 0).length;
       $('kAvgDay').textContent = serviceDays ? Math.round(k.ridesMonth / serviceDays) : 0;
-      renderStrip(); renderCharts(); renderRecent(); renderBuses(); renderEmpFilters(); renderEmployees();
+      renderStrip(); renderCharts(); renderRecent(); renderBuses(); renderEmpFilters(); renderTomorrow(); renderEmployees();
     }
 
     function renderStrip() {
@@ -452,6 +467,12 @@
       $('busSub').textContent = monthName(D.month) + ' · occupancy = riders ÷ (trips × seats)';
     }
 
+    function renderTomorrow() {
+      const t = D.tomorrowTravel || [];
+      $('ttGrid').innerHTML = t.map(b => `<div><b>${esc(b.bus)}</b> <span class="plan">${b.capacity} seats</span>
+        <div class="n"><span>🌅 <b>${b.morning}</b></span><span>🌇 <b>${b.evening}</b></span><span style="align-self:end">${b.unknown} not answered</span></div></div>`).join('') || '<p class="plan">No buses.</p>';
+    }
+
     function renderEmpFilters() {
       const buses = [...new Set(D.employees.map(e => e.bus).filter(Boolean))].sort();
       const sel = $('fBus'), v = sel.value;
@@ -470,7 +491,7 @@
     }
 
     const COLS = [
-      ['name', 'Employee'], ['bus', 'Bus'], ['plan', 'Plan'], ['rideDaysMonth', 'Days ridden', 'r'],
+      ['name', 'Employee'], ['bus', 'Bus'], ['seat', 'Seat', 'r'], ['plan', 'Plan'], ['rideDaysMonth', 'Days ridden', 'r'],
       ['billed', 'Billed', 'r'], ['paid', 'Paid', 'r'], ['balance', 'Balance', 'r'], ['status', 'Status'], ['lastPay', 'Last payment'],
     ];
 
@@ -482,6 +503,7 @@
       const body = list.slice(0, 400).map(e => `<tr>
         <td><b>${esc(e.name)}</b><div class="plan">${esc(e.id)} · ${esc(e.dept)}${e.active ? '' : ' · inactive'}</div></td>
         <td class="hide-m">${esc(e.bus)}</td>
+        <td class="r">${e.seat ? (e.seatLocked ? '🔒' : '') + e.seat : '<span class="plan">pool</span>'}</td>
         <td class="hide-m"><span class="plan">${esc(e.plan)}</span><div class="plan">${e.plan === 'FREE' ? '' : esc(money(e.fee)) + (e.plan === 'DAILY' ? '/day' : '/month')}</div></td>
         <td class="r hide-m">${e.rideDaysMonth}</td>
         <td class="r hide-m">${esc(money(e.billed))}</td>
@@ -490,7 +512,7 @@
         <td><span class="badge b-${esc(e.status)}">${icon[e.status] || ''} ${esc(e.status)}</span></td>
         <td class="hide-m">${esc(e.lastPay || '–')}</td>
         <td><button class="rowbtn" data-pay="${esc(e.id)}">+ Pay</button></td></tr>`).join('');
-      $('empTable').innerHTML = head + '<tbody>' + (body || '<tr><td colspan="10" class="plan">No employees match.</td></tr>') + '</tbody>';
+      $('empTable').innerHTML = head + '<tbody>' + (body || '<tr><td colspan="11" class="plan">No employees match.</td></tr>') + '</tbody>';
       const owed = list.reduce((s, e) => s + Math.max(0, e.balance), 0);
       $('empCount').textContent = list.length + ' employee' + (list.length === 1 ? '' : 's') + (list.length > 400 ? ' (first 400 shown – narrow the filters)' : '');
       $('empTotals').textContent = 'Owed by this list: ' + money(owed);
@@ -498,7 +520,7 @@
 
     function csv() {
       const list = filteredEmployees();
-      const cols = ['id', 'name', 'dept', 'bus', 'phone', 'plan', 'fee', 'rideDaysMonth', 'billed', 'paid', 'balance', 'status', 'lastPay', 'lastRide'];
+      const cols = ['id', 'name', 'dept', 'bus', 'seat', 'phone', 'plan', 'fee', 'rideDaysMonth', 'billed', 'paid', 'balance', 'status', 'lastPay', 'lastRide'];
       const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
       const text = [cols.join(',')].concat(list.map(e => cols.map(c => q(e[c])).join(','))).join('\r\n');
       const a = document.createElement('a');
@@ -577,7 +599,7 @@
       $('empSection').scrollIntoView({ behavior: 'smooth' });
     });
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => D && renderCharts());
-    setInterval(() => { if (D && document.visibilityState === 'visible') load(); }, 5 * 60000);
+    setInterval(() => { if (D && document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) load(); }, 60000);
 
     if (adminKey) load(); else showLogin('');
   }
