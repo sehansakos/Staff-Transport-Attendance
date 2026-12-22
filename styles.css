@@ -31,9 +31,10 @@ input { width: 100%; font-size: 18px; padding: 12px; margin-top: 6px; border: 1p
 .badge { font-size: 12px; padding: 4px 8px; border-radius: 20px; background: var(--ok); }
 .badge.off { background: var(--bad); }
 
-.counts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .count-box { background: #fff; border-radius: 12px; padding: 10px; text-align: center; }
-.big { font-size: 34px; font-weight: 800; line-height: 1.1; }
+.big { font-size: 30px; font-weight: 800; line-height: 1.1; }
+.big.mid { font-size: 19px; line-height: 1.95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .reader { margin-top: 12px; background: #000; border-radius: 12px; overflow: hidden; }
 .reader:empty { display: none; }
@@ -59,3 +60,18 @@ input { width: 100%; font-size: 18px; padding: 12px; margin-top: 6px; border: 1p
 
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; z-index: 10; }
 .sheet-inner { background: #fff; width: 100%; max-width: 520px; margin: 0 auto; border-radius: 16px 16px 0 0; padding: 16px; }
+
+.res-pay { margin-top: 10px; display: inline-block; padding: 6px 12px; border-radius: 20px; background: rgba(255,255,255,.95);
+  color: var(--text); font-weight: 700; font-size: 15px; }
+.res-pay.paid { color: var(--ok); } .res-pay.due { color: #9a6200; } .res-pay.overdue { color: var(--bad); }
+
+.collect { margin-top: 10px; background: #fff; border-radius: 14px; padding: 14px; border: 2px solid var(--warn); }
+.collect-title { font-size: 15px; margin-bottom: 8px; }
+.collect-row { display: flex; gap: 8px; align-items: center; }
+.collect-row .cur { font-weight: 700; }
+.collect-row input { margin: 0; font-size: 22px; font-weight: 700; }
+.collect-row .btn { white-space: nowrap; }
+.collect-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.collect-quick button { padding: 8px 12px; border-radius: 20px; border: 1px solid #cfd6de; background: #f6f8fa; font-size: 14px; }
+.small-btn { font-size: 14px; padding: 8px 0 0; }
+.recent li .amt { color: var(--ok); }

@@ -7,7 +7,8 @@
   'use strict';
 
   const CFG = window.APP_CONFIG || {};
-  const KEYS = { session: 'tqa_session', queue: 'tqa_queue', roster: 'tqa_roster', history: 'tqa_history' };
+  const KEYS = { session: 'tqa_session', queue: 'tqa_queue', roster: 'tqa_roster', history: 'tqa_history',
+    payq: 'tqa_payq', paylog: 'tqa_paylog' };
   const $ = (id) => document.getElementById(id);
 
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
@@ -17,6 +18,9 @@
   let queue = load(KEYS.queue, []);          // scans waiting to be sent
   let roster = load(KEYS.roster, { byId: {}, updated: 0 });
   let history = load(KEYS.history, []);      // local scan results (last 3 days)
+  let payq = load(KEYS.payq, []);            // cash payments waiting to be sent
+  let paylog = load(KEYS.paylog, []);        // cash collected on this phone (last 3 days)
+  let collectEmp = null;                     // employee shown in the collect form
   let scanner = null;
   let lastCode = '', lastCodeAt = 0;
   let syncing = false;
@@ -34,6 +38,48 @@
     return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
   function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  function money(v) {
+    return (session && session.currency ? session.currency : 'Rs.') + ' ' +
+      Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
+
+  /* ---------------- payments (local view; the server is the final word) ---------------- */
+  function payStatusOf(emp) {
+    if (!emp || !emp.plan) return null;
+    if (emp.plan === 'FREE') return 'FREE';
+    if ((emp.balance || 0) <= 0) return 'PAID';
+    if (emp.plan === 'DAILY') return emp.balance - (emp.rodeDate === todayKey() ? (emp.fee || 0) : 0) <= 0 ? 'DUE' : 'OVERDUE';
+    return emp.payStatus === 'OVERDUE' ? 'OVERDUE' : 'DUE';
+  }
+
+  // Daily payers are billed once per day travelled
+  function billRideLocally(emp, date) {
+    if (!emp || emp.plan !== 'DAILY' || emp.rodeDate === date) return false;
+    emp.balance = (emp.balance || 0) + (emp.fee || 0);
+    emp.rodeDate = date;
+    return true;
+  }
+
+  function applyServerPay(empId, pay) {
+    if (!pay || !empId) return;
+    const emp = roster.byId[String(empId).toUpperCase()];
+    if (!emp) return;
+    const pending = payq.filter(p => String(p.empId).toUpperCase() === String(empId).toUpperCase())
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    emp.plan = pay.plan; emp.fee = pay.fee;
+    emp.balance = pay.balance - pending;
+    emp.payStatus = pay.status;
+    if (pay.rodeToday) emp.rodeDate = todayKey();
+  }
+
+  function payBadge(emp) {
+    const st = payStatusOf(emp);
+    if (!st || st === 'FREE') return null;
+    if (st === 'PAID') return { cls: 'paid', text: emp.balance < 0 ? '✓ Paid · credit ' + money(-emp.balance) : '✓ Paid' };
+    if (st === 'DUE') return { cls: 'due', text: 'Due ' + money(emp.balance) + (emp.plan === 'DAILY' ? ' (daily)' : ' (monthly)') };
+    return { cls: 'overdue', text: 'OVERDUE ' + money(emp.balance) };
+  }
 
   function parseCode(code) {
     const c = String(code || '').trim();
@@ -85,18 +131,61 @@
   }
 
   let resultTimer = null;
-  function showResult(kind, title, sub) {
+  function showResult(kind, title, sub, badge) {
     const box = $('result');
     box.className = 'result ' + kind;
     $('resTitle').textContent = title;
     $('resSub').textContent = sub || '';
+    const rp = $('resPay');
+    if (badge) { rp.textContent = badge.text; rp.className = 'res-pay ' + badge.cls; }
+    else rp.className = 'res-pay hidden';
     if (kind !== 'idle') beep(kind);
     clearTimeout(resultTimer);
     resultTimer = setTimeout(() => {
       box.className = 'result idle';
       $('resTitle').textContent = 'Ready';
       $('resSub').textContent = 'Scan the next card';
-    }, 3500);
+      $('resPay').className = 'res-pay hidden';
+    }, collectEmp ? 6000 : 3500);
+  }
+
+  function showCollect(emp) {
+    if (!session.allowCollect || !emp || !(emp.balance > 0)) { hideCollect(); return; }
+    collectEmp = emp;
+    $('collectName').textContent = emp.name + ' (' + emp.id + ')';
+    $('collectCur').textContent = session.currency || 'Rs.';
+    $('collectAmount').value = emp.balance;
+    const quick = [emp.fee, emp.balance].filter((v, i, a) => v > 0 && a.indexOf(v) === i);
+    $('collectQuick').innerHTML = quick.map(v => '<button type="button" data-v="' + v + '">' + escapeHtml(money(v)) +
+      (v === emp.fee && emp.plan === 'DAILY' ? ' · today' : v === emp.balance ? ' · full balance' : '') + '</button>').join('');
+    $('collectForm').classList.remove('hidden');
+  }
+
+  function hideCollect() {
+    collectEmp = null;
+    $('collectForm').classList.add('hidden');
+  }
+
+  function onCollect(e) {
+    e.preventDefault();
+    if (!collectEmp) return;
+    const amt = Math.round(parseFloat($('collectAmount').value) * 100) / 100;
+    if (!(amt > 0)) { $('collectAmount').focus(); return; }
+    const emp = collectEmp;
+    const d = new Date();
+    const p = { clientId: uuid(), empId: emp.id, amount: amt, ts: d.toISOString(), method: 'Cash' };
+    payq.push(p);
+    save(KEYS.payq, payq);
+    paylog.push({ clientId: p.clientId, empId: emp.id, name: emp.name, amount: amt, date: todayKey(d), time: timeStr(d),
+      t: d.getTime(), pending: true, ok: true });
+    save(KEYS.paylog, paylog);
+    emp.balance = Math.round(((emp.balance || 0) - amt) * 100) / 100;
+    if (emp.balance <= 0) emp.payStatus = 'PAID';
+    save(KEYS.roster, roster);
+    hideCollect();
+    showResult('ok', 'Payment saved', emp.name + ' paid ' + money(amt), payBadge(emp));
+    render();
+    sync();
   }
 
   /* ---------------- rendering ---------------- */
@@ -105,16 +194,28 @@
     const count = history.filter(h => h.date === today && h.trip === trip && h.ok).length;
     $('tripName').textContent = trip + ' trip – ' + today;
     $('tripCount').textContent = count;
-    $('queueCount').textContent = queue.length;
+    $('queueCount').textContent = queue.length + payq.length;
+    const todays = paylog.filter(p => p.date === today && p.ok);
+    $('cashToday').textContent = money(todays.reduce((s, p) => s + p.amount, 0));
+    $('cashCount').textContent = todays.length + (todays.length === 1 ? ' payment' : ' payments');
+    $('cashBox').classList.toggle('hidden', !session.allowCollect);
     renderNet();
 
+    const pays = paylog.slice(-12).map(p => '<li class="' + (p.ok ? (p.pending ? 'pending' : 'ok') : 'bad') + '" data-t="' + (p.t || 0) + '"><span>' +
+      escapeHtml(p.time) + ' · 💵 <b>' + escapeHtml(p.name || p.empId) + '</b></span><span class="st amt">' +
+      escapeHtml((p.ok ? '' : 'FAILED ') + money(p.amount)) + '</span></li>');
     const items = history.slice(-12).reverse();
-    $('recentList').innerHTML = items.map(h => {
+    const scanHtml = items.map(h => {
       const cls = h.pending && h.ok ? 'pending' : (h.ok ? (h.status === 'BOARDED_OTHER_BUS' ? 'warn' : 'ok') : 'bad');
       const label = h.pending ? 'saved' : (h.status || '');
       return '<li class="' + cls + '"><span>' + escapeHtml(h.time) + ' · <b>' + escapeHtml(h.name || h.empId) +
-        '</b> <span class="muted">' + escapeHtml(h.empId) + '</span></span><span class="st">' + escapeHtml(label) + '</span></li>';
-    }).join('') || '<li class="muted">No scans yet</li>';
+        '</b> <span class="muted">' + escapeHtml(h.empId) + '</span></span><span class="st">' + escapeHtml(label.replace(/_/g, ' ')) + '</span></li>';
+    });
+    // merge scans and payments by time, newest first
+    const merged = items.map((h, i) => ({ t: h.t || 0, html: scanHtml[i] }))
+      .concat(paylog.slice(-12).map((p, i) => ({ t: p.t || 0, html: pays[i] })))
+      .sort((a, b) => b.t - a.t).slice(0, 14);
+    $('recentList').innerHTML = merged.map(x => x.html).join('') || '<li class="muted">No scans yet</li>';
 
     const n = Object.keys(roster.byId || {}).length;
     $('rosterInfo').textContent = n ? (n + ' employees cached · updated ' + new Date(roster.updated).toLocaleString()) : 'Employee list not downloaded yet';
@@ -124,7 +225,8 @@
     const on = navigator.onLine;
     $('netBadge').textContent = on ? 'Online' : 'Offline';
     $('netBadge').classList.toggle('off', !on);
-    $('syncState').textContent = syncing ? 'Sending…' : (queue.length ? (on ? 'Will retry' : 'Saved on phone') : 'All synced ✓');
+    const waiting = queue.length + payq.length;
+    $('syncState').textContent = syncing ? 'Sending…' : (waiting ? (on ? 'Will retry' : 'Saved on phone') : 'All synced ✓');
   }
 
   /* ---------------- login ---------------- */
@@ -141,6 +243,8 @@
       session = {
         busId: r.bus.id, pin: pin, busNumber: r.bus.number, route: r.bus.route,
         company: r.settings.company, cutoff: r.settings.cutoff, allowManual: r.settings.allowManual,
+        allowCollect: r.settings.allowCollect !== false, blockOverdue: !!r.settings.blockOverdue,
+        currency: r.settings.currency || 'Rs.',
       };
       save(KEYS.session, session);
       $('loginMsg').textContent = 'Downloading employee list…';
@@ -160,6 +264,13 @@
       if (r.ok) {
         const byId = {};
         r.employees.forEach(e => { byId[String(e.id).toUpperCase()] = e; });
+        // scans/payments not yet sent are not in the server's numbers – re-apply them
+        payq.forEach(p => { const e = byId[String(p.empId).toUpperCase()]; if (e) e.balance -= Number(p.amount || 0); });
+        queue.forEach(q => {
+          const pc = parseCode(q.code);
+          const e = pc.empId ? byId[pc.empId.toUpperCase()] : null;
+          if (e) billRideLocally(e, todayKey(new Date(q.ts)));
+        });
         roster = { byId: byId, updated: Date.now() };
         save(KEYS.roster, roster);
       } else if (r.error === 'AUTH') {
@@ -199,6 +310,7 @@
     const nowMs = Date.now();
     if (code === lastCode && nowMs - lastCodeAt < 4000) return; // same card held in front of camera
     lastCode = code; lastCodeAt = nowMs;
+    hideCollect();
 
     const p = parseCode(code);
     const d = new Date();
@@ -223,7 +335,9 @@
       const empId = emp ? emp.id : p.empId;
       const dup = history.some(h => h.ok && h.empId.toUpperCase() === empId.toUpperCase() && h.date === date && h.trip === trip);
       if (dup) {
-        return showResult('warn', 'Already scanned', (emp ? emp.name : empId) + ' · ' + trip + ' trip');
+        showResult('warn', 'Already scanned', (emp ? emp.name : empId) + ' · ' + trip + ' trip', payBadge(emp));
+        if (emp) showCollect(emp);
+        return;
       }
       title = emp ? emp.name : p.empId;
       sub = emp ? (emp.dept || '') : 'Will be checked when online';
@@ -231,6 +345,18 @@
         kind = 'warn'; status = 'BOARDED_OTHER_BUS'; sub = (emp.dept ? emp.dept + ' · ' : '') + 'Assigned to ' + emp.bus;
       }
       if (p.method === 'MANUAL') sub += ' (manual)';
+      // Payment check
+      if (emp) {
+        const billed = billRideLocally(emp, date);
+        if (session.blockOverdue && payStatusOf(emp) === 'OVERDUE') {
+          if (billed) { emp.balance -= (emp.fee || 0); emp.rodeDate = ''; }
+          kind = 'bad'; ok = false; status = 'BLOCKED_UNPAID';
+          title = 'Payment overdue'; sub = emp.name + ' – collect payment before boarding';
+        } else if (kind === 'ok' && payStatusOf(emp) === 'OVERDUE') {
+          kind = 'warn';
+        }
+        save(KEYS.roster, roster);
+      }
     }
 
     const scan = {
@@ -242,11 +368,12 @@
 
     history.push({
       clientId: scan.clientId, empId: emp ? emp.id : p.empId, name: emp ? emp.name : '',
-      date: date, trip: trip, time: timeStr(d), ok: ok, status: status, pending: true,
+      date: date, trip: trip, time: timeStr(d), t: d.getTime(), ok: ok, status: status, pending: true,
     });
     save(KEYS.history, history);
 
-    showResult(kind, title, sub);
+    showResult(kind, title, sub, emp && (ok || status === 'BLOCKED_UNPAID') ? payBadge(emp) : null);
+    if (emp && (ok || status === 'BLOCKED_UNPAID')) showCollect(emp);
     render();
     sync();
   }
@@ -282,20 +409,43 @@
   /* ---------------- sync ---------------- */
   async function sync() {
     if (!session) return;
-    if (syncing || !queue.length || !navigator.onLine) { renderNet(); return; }
+    if (syncing || !(queue.length || payq.length) || !navigator.onLine) { renderNet(); return; }
     syncing = true; renderNet();
     try {
-      while (queue.length) {
+      while (queue.length || payq.length) {
         const batch = queue.slice(0, 50);
-        const r = await api('sync', Object.assign(auth(), { scans: batch }), 45000);
+        const pbatch = payq.slice(0, 50);
+        const r = await api('sync', Object.assign(auth(), { scans: batch, payments: pbatch }), 45000);
         if (!r.ok) {
           if (r.error === 'AUTH') forceLogout('PIN changed – please log in again. Unsent scans are kept.');
           break;
         }
+        // payments first (the server processed them first too)
+        const pdone = {};
+        (r.payResults || []).forEach(x => { pdone[x.clientId] = x; });
+        const sentPays = payq.filter(p => pdone[p.clientId]);
+        payq = payq.filter(p => !pdone[p.clientId]);
+        save(KEYS.payq, payq);
+        paylog.forEach(p => {
+          const x = pdone[p.clientId];
+          if (!x) return;
+          p.pending = false;
+          if (x.status === 'ALREADY_SYNCED') return;
+          p.ok = x.ok;
+          if (!x.ok) {
+            const e = roster.byId[String(p.empId).toUpperCase()];
+            if (e) e.balance += p.amount; // undo the local deduction
+            showResult('bad', 'Payment not saved', (p.name || p.empId) + ' – ' + x.status.replace(/_/g, ' '));
+          }
+        });
+        sentPays.forEach(p => { const x = pdone[p.clientId]; if (x && x.ok && x.pay) applyServerPay(p.empId, x.pay); });
+        save(KEYS.paylog, paylog);
+
         const done = {};
-        r.results.forEach(x => { done[x.clientId] = x; });
+        (r.results || []).forEach(x => { done[x.clientId] = x; });
         queue = queue.filter(s => !done[s.clientId]);
         save(KEYS.queue, queue);
+        if (!batch.some(s => done[s.clientId]) && !sentPays.length) break; // nothing processed – avoid a loop
 
         history.forEach(h => {
           const x = done[h.clientId];
@@ -305,12 +455,14 @@
           h.status = x.status;
           h.ok = x.ok;
           if (x.name) h.name = x.name;
+          if (x.pay) applyServerPay(h.empId, x.pay);
           // Server rejected something that looked fine locally (e.g. employee made inactive)
           if (!x.ok && x.status !== 'DUPLICATE' && Date.now() - lastCodeAt < 15000) {
             showResult('bad', x.status.replace(/_/g, ' '), (x.name || h.empId) + (x.message ? ' – ' + x.message : ''));
           }
         });
         save(KEYS.history, history);
+        save(KEYS.roster, roster);
       }
     } catch (e) {
       /* offline or timeout – try again later */
@@ -324,6 +476,8 @@
     const cutoff = Date.now() - 3 * 86400000;
     history = history.filter(h => new Date(h.date + 'T00:00:00').getTime() >= cutoff || h.pending);
     save(KEYS.history, history);
+    paylog = paylog.filter(p => new Date(p.date + 'T00:00:00').getTime() >= cutoff || p.pending);
+    save(KEYS.paylog, paylog);
   }
 
   /* ---------------- extras ---------------- */
@@ -350,12 +504,19 @@
     lastCode = ''; // allow re-entering the same ID on purpose
     handleCode(v, v.indexOf('|') !== -1 ? 'keyboard' : 'manual');
   });
+  $('collectForm').addEventListener('submit', onCollect);
+  $('collectSkip').addEventListener('click', hideCollect);
+  $('collectQuick').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]');
+    if (b) $('collectAmount').value = b.dataset.v;
+  });
   $('menuBtn').addEventListener('click', () => { render(); $('menu').classList.remove('hidden'); });
   $('closeMenuBtn').addEventListener('click', () => $('menu').classList.add('hidden'));
   $('syncNowBtn').addEventListener('click', () => { $('menu').classList.add('hidden'); sync(); });
   $('rosterBtn').addEventListener('click', async () => { $('rosterInfo').textContent = 'Downloading…'; await refreshRoster(); });
   $('logoutBtn').addEventListener('click', () => {
-    if (queue.length && !confirm(queue.length + ' scans are not synced yet. They stay on this phone. Log out anyway?')) return;
+    const waiting = queue.length + payq.length;
+    if (waiting && !confirm(waiting + ' scans/payments are not synced yet. They stay on this phone. Log out anyway?')) return;
     if (!confirm('Log out of ' + session.busId + '?')) return;
     forceLogout('');
   });

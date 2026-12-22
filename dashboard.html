@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f3b57">
+  <title>Transport dashboard</title>
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap">
+  <style>
+    :root {
+      color-scheme: light;
+      --navy: #1f3b57; --navy-2: #2b4f73;
+      --bg: #eef2f6; --surface: #ffffff; --line: #e2e7ed;
+      --ink: #191f26; --ink-2: #5c6773;
+      --s1: #257de0; --s2: #f47230; --s3: #00b894; --ref: #a9b4bf;
+      --good: #0aac23; --good-ink: #0a7d1c; --warn: #fbb315; --warn-ink: #8a5b00; --bad: #dc3c3d;
+      --good-bg: #e3f6e6; --warn-bg: #fff3d6; --bad-bg: #fde6e6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg: #111418; --surface: #191d22; --line: #2a3038;
+        --ink: #eef1f4; --ink-2: #9aa5b1;
+        --s1: #338ced; --s2: #e76624; --s3: #00a888; --ref: #5b6672;
+        --good-ink: #4fd364; --warn-ink: #fbc54a; --good-bg: #13301a; --warn-bg: #3a2c0b; --bad-bg: #3d1616;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+    * { box-sizing: border-box; min-width: 0; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Red Hat Text", system-ui, sans-serif; }
+    h1, h2, .num { font-family: "Red Hat Display", system-ui, sans-serif; }
+    button, input, select { font: inherit; }
+    .hidden { display: none !important; }
+
+    /* top bar */
+    .top { background: var(--navy); color: #fff; }
+    .top-in { max-width: 1280px; margin: 0 auto; padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+    .brand img { width: 36px; height: 36px; border-radius: 9px; }
+    .brand h1 { font-size: 20px; margin: 0; line-height: 1.1; }
+    .brand small { color: #b9c8d8; font-size: 13px; }
+    .top input[type=month], .top button { height: 40px; border-radius: 9px; border: 0; padding: 0 12px; }
+    .top button { background: #fff; color: var(--navy); font-weight: 700; cursor: pointer; }
+    .top .ghost { background: transparent; color: #fff; border: 1px solid #5d7894; }
+    .stamp { font-size: 12px; color: #b9c8d8; width: 100%; text-align: right; margin-top: -6px; }
+
+    main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 40px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .card h2 { font-size: 17px; margin: 0 0 2px; }
+    .card .sub { color: var(--ink-2); font-size: 13px; margin: 0 0 12px; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="top-in">
+      <div class="brand">
+        <img src="icons/icon-192.png" alt="">
+        <div><h1 id="company">Staff transport</h1><small>Boarding &amp; payments dashboard</small></div>
+      </div>
+      <input type="month" id="month" aria-label="Month">
+      <button id="refreshBtn">Refresh</button>
+      <button id="payBtnTop">+ Record payment</button>
+      <button id="logoutBtn" class="ghost">Lock</button>
+      <div class="stamp" id="stamp"></div>
+    </div>
+  </header>
+
+  <!-- ===== Login ===== -->
+  <style>
+    .login { max-width: 420px; margin: 10vh auto; text-align: center; }
+    .login input { width: 100%; height: 46px; border-radius: 10px; border: 1px solid var(--line); padding: 0 14px; margin: 14px 0 10px;
+      font-size: 16px; background: var(--surface); color: var(--ink); }
+    .btn { height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: var(--navy); color: #fff; font-weight: 700; cursor: pointer; }
+    .btn.light { background: var(--bg); color: var(--ink); border: 1px solid var(--line); }
+    .btn:focus-visible, input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid var(--s1); outline-offset: 2px; }
+    .err { color: var(--bad); min-height: 22px; font-size: 14px; }
+  </style>
+  <section id="loginView" class="login card hidden">
+    <h2>Open the dashboard</h2>
+    <p class="sub">Enter the AdminKey from the Settings sheet.</p>
+    <form id="loginForm"><input id="adminKey" type="password" placeholder="Admin key" autocomplete="current-password" required>
+      <button class="btn" style="width:100%">Open dashboard</button></form>
+    <p class="err" id="loginErr"></p>
+  </section>
+
+  <main id="app" class="hidden">
+    <!-- ===== KPIs ===== -->
+    <style>
+      .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+      .kpi .label { color: var(--ink-2); font-size: 13px; font-weight: 500; }
+      .kpi .num { font-size: 34px; font-weight: 800; line-height: 1.1; margin-top: 4px; }
+      .kpi .foot { font-size: 13px; color: var(--ink-2); margin-top: 6px; }
+      .kpi .foot b { color: var(--ink); }
+      .kpi.hero { background: var(--navy); color: #fff; border-color: var(--navy); }
+      .kpi.hero .label, .kpi.hero .foot { color: #c3d2e1; } .kpi.hero .foot b { color: #fff; }
+      .meter { height: 8px; border-radius: 4px; background: var(--line); margin-top: 10px; overflow: hidden; }
+      .meter i { display: block; height: 100%; background: var(--s3); border-radius: 4px; }
+      .kpi.hero .meter { background: rgba(255,255,255,.2); }
+      @media (max-width: 980px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @media (max-width: 520px) { .kpis { grid-template-columns: minmax(0, 1fr); } .kpi .num { font-size: 30px; } }
+    </style>
+    <section class="kpis">
+      <div class="card kpi hero">
+        <div class="label">Collected · <span id="kMonthName">this month</span></div>
+        <div class="num" id="kCollected">–</div>
+        <div class="meter"><i id="kRateBar" style="width:0"></i></div>
+        <div class="foot"><b id="kRate">–</b> of <span id="kBilled">–</span> billed · today <b id="kToday">–</b></div>
+      </div>
+      <div class="card kpi">
+        <div class="label">Outstanding (all months)</div>
+        <div class="num" id="kOutstanding">–</div>
+        <div class="foot"><b id="kOverdue">–</b> overdue · <b id="kDue">–</b> due · credit <span id="kCredit">–</span></div>
+      </div>
+      <div class="card kpi">
+        <div class="label">Boarded today</div>
+        <div class="num" id="kBoardedToday">–</div>
+        <div class="foot">Morning <b id="kMorning">–</b> · Evening <b id="kEvening">–</b> · of <span id="kActive">–</span> staff</div>
+      </div>
+      <div class="card kpi">
+        <div class="label">Rides · <span id="kMonthName2">this month</span></div>
+        <div class="num" id="kRides">–</div>
+        <div class="foot">Avg <b id="kAvgDay">–</b> per day with service</div>
+      </div>
+    </section>
+
+    <!-- ===== Payment status strip ===== -->
+    <style>
+      .status-card { margin-top: 14px; }
+      .strip { display: flex; height: 26px; border-radius: 6px; overflow: hidden; gap: 2px; background: var(--surface); }
+      .strip div { height: 100%; min-width: 0; }
+      .legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 10px; font-size: 14px; }
+      .legend span { display: inline-flex; align-items: center; gap: 6px; }
+      .dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+      .row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+      .linkbtn { background: none; border: 0; color: var(--s1); font-weight: 700; cursor: pointer; padding: 6px 0; }
+    </style>
+    <section class="card status-card">
+      <div class="row-head">
+        <div><h2>Payment status of active staff</h2><p class="sub" id="statusSub">–</p></div>
+        <button class="linkbtn" id="showOverdue">Show overdue list ↓</button>
+      </div>
+      <div class="strip" id="strip" role="img" aria-label="Payment status split"></div>
+      <div class="legend" id="stripLegend"></div>
+    </section>
+
+    <!-- ===== Charts ===== -->
+    <style>
+      .grid2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; margin-top: 14px; }
+      .chart-box { position: relative; height: 260px; }
+      .chart-legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); margin: -4px 0 8px; flex-wrap: wrap; }
+      .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+      @media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+    </style>
+    <section class="grid2">
+      <div class="card">
+        <h2 id="boardTitle">Daily boardings</h2>
+        <p class="sub">Morning and evening scans per day</p>
+        <div class="chart-legend"><span><i class="dot" style="background:var(--s1)"></i>Morning</span><span><i class="dot" style="background:var(--s2)"></i>Evening</span></div>
+        <div class="chart-box"><canvas id="boardChart" aria-label="Daily boardings chart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Billed vs collected</h2>
+        <p class="sub">Last 6 months</p>
+        <div class="chart-legend"><span><i class="dot" style="background:var(--ref)"></i>Billed</span><span><i class="dot" style="background:var(--s3)"></i>Collected</span></div>
+        <div class="chart-box"><canvas id="trendChart" aria-label="Billed vs collected chart"></canvas></div>
+      </div>
+    </section>
+    <section class="grid2">
+      <div class="card">
+        <h2>Daily collections</h2>
+        <p class="sub" id="collSub">Cash and transfers received per day</p>
+        <div class="chart-box" style="height:220px"><canvas id="collChart" aria-label="Daily collections chart"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Recent payments</h2>
+        <p class="sub">Latest 15, newest first</p>
+        <ul class="plist" id="recentPays"></ul>
+      </div>
+    </section>
+
+    <!-- ===== Buses ===== -->
+    <style>
+      .plist { list-style: none; margin: 0; padding: 0; max-height: 262px; overflow: auto; }
+      .plist li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+      .plist .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .plist .meta { color: var(--ink-2); font-size: 12px; }
+      .plist .amt { font-weight: 700; white-space: nowrap; }
+      .tbl-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th { text-align: left; color: var(--ink-2); font-weight: 500; font-size: 13px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+      th.sortable { cursor: pointer; user-select: none; }
+      th.sortable:hover { color: var(--ink); }
+      td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+      td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+      .occ { display: flex; align-items: center; gap: 8px; }
+      .occ .bar { flex: 1; height: 8px; border-radius: 4px; background: var(--line); min-width: 60px; overflow: hidden; }
+      .occ .bar i { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
+      .section { margin-top: 14px; }
+    </style>
+    <section class="card section">
+      <h2>Buses</h2>
+      <p class="sub" id="busSub">Selected month · occupancy = riders ÷ (trips × seats)</p>
+      <div class="tbl-wrap"><table id="busTable" class="stack"></table></div>
+    </section>
+
+    <!-- ===== Employees ===== -->
+    <style>
+      .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+      .filters input, .filters select { height: 40px; border-radius: 9px; border: 1px solid var(--line); padding: 0 12px; background: var(--surface); color: var(--ink); font-size: 16px; }
+      .filters input { flex: 1 1 220px; }
+      .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 20px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+      .b-PAID { background: var(--good-bg); color: var(--good-ink); }
+      .b-DUE { background: var(--warn-bg); color: var(--warn-ink); }
+      .b-OVERDUE { background: var(--bad-bg); color: var(--bad); }
+      .b-FREE { background: var(--bg); color: var(--ink-2); }
+      .plan { font-size: 12px; color: var(--ink-2); }
+      .neg { color: var(--good-ink); } .pos { color: var(--bad); font-weight: 700; }
+      .rowbtn { height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font-size: 13px; font-weight: 700; white-space: nowrap; }
+      .rowbtn:hover { border-color: var(--s1); color: var(--s1); }
+      .tbl-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; color: var(--ink-2); font-size: 13px; flex-wrap: wrap; }
+      @media (max-width: 700px) {
+        #empTable thead { display: none; }
+        #empTable tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+        #empTable td { border: 0; padding: 2px 0; }
+        #empTable td.hide-m { display: none; }
+      }
+    </style>
+    <section class="card section" id="empSection">
+      <div class="row-head">
+        <div><h2>Employees &amp; balances</h2><p class="sub">Balance = billed since BillingStart − paid. Negative = paid in advance.</p></div>
+        <button class="btn light" id="csvBtn">Download CSV</button>
+      </div>
+      <div class="filters">
+        <input id="q" placeholder="Search name, ID or department" aria-label="Search">
+        <select id="fStatus" aria-label="Payment status"><option value="">All statuses</option><option>OVERDUE</option><option>DUE</option><option>PAID</option><option>FREE</option></select>
+        <select id="fPlan" aria-label="Plan"><option value="">All plans</option><option>MONTHLY</option><option>DAILY</option><option>FREE</option></select>
+        <select id="fBus" aria-label="Bus"><option value="">All buses</option></select>
+      </div>
+      <div class="tbl-wrap"><table id="empTable"></table></div>
+      <div class="tbl-foot"><span id="empCount"></span><span id="empTotals"></span></div>
+    </section>
+  </main>
+
+  <!-- ===== Record payment dialog ===== -->
+  <style>
+    dialog { border: 0; border-radius: 16px; padding: 0; width: min(460px, 94vw); background: var(--surface); color: var(--ink); }
+    dialog::backdrop { background: rgba(10, 20, 30, .55); }
+    .dlg { padding: 20px; }
+    .dlg h2 { margin: 0 0 4px; font-size: 19px; }
+    .dlg label { display: block; font-size: 13px; color: var(--ink-2); margin-top: 12px; font-weight: 500; }
+    .dlg input, .dlg select { width: 100%; height: 44px; border-radius: 10px; border: 1px solid var(--line); padding: 0 12px; margin-top: 4px; background: var(--surface); color: var(--ink); font-size: 16px; }
+    .dlg .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    .dlg .who-info { margin-top: 8px; font-size: 14px; padding: 10px 12px; border-radius: 10px; background: var(--bg); min-height: 20px; }
+    .dlg .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
+    .quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .quick button { height: 32px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 12px; cursor: pointer; font-size: 13px; }
+    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--surface); padding: 12px 18px; border-radius: 10px; font-weight: 700; z-index: 50; }
+  </style>
+  <dialog id="payDlg">
+    <form class="dlg" id="payForm" method="dialog">
+      <h2>Record payment</h2>
+      <p class="sub" style="margin:0;color:var(--ink-2);font-size:13px">Payments made at the office, by bank transfer or salary deduction.</p>
+      <label>Employee
+        <input id="pEmp" list="empList" placeholder="Type name or ID" required autocomplete="off"></label>
+      <datalist id="empList"></datalist>
+      <div class="who-info" id="pInfo">Choose an employee to see their balance.</div>
+      <div class="two">
+        <label>Amount<input id="pAmount" type="number" min="1" step="any" inputmode="decimal" required></label>
+        <label>Method<select id="pMethod"><option>Cash</option><option>Bank transfer</option><option>Salary deduction</option><option>Card</option><option>Other</option></select></label>
+      </div>
+      <div class="quick" id="pQuick"></div>
+      <div class="two">
+        <label>Date<input id="pDate" type="date" required></label>
+        <label>Reference<input id="pRef" placeholder="Receipt / TX no."></label>
+      </div>
+      <label>Notes<input id="pNotes" placeholder="Optional"></label>
+      <p class="err" id="pErr"></p>
+      <div class="actions">
+        <button type="button" class="btn light" id="pCancel">Cancel</button>
+        <button type="submit" class="btn" id="pSave">Save payment</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="config.js"></script>
+  <script src="vendor/chart.umd.js"></script>
+  <script>
+  {
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const KEY = 'tqa_admin_key';
+    let adminKey = '';
+    try { adminKey = sessionStorage.getItem(KEY) || ''; } catch (e) {}
+    let D = null;               // last dashboard payload
+    let charts = {};
+    let sort = { col: 'balance', dir: -1 };
+
+    const cur = () => (D && D.currency) || 'Rs.';
+    const money = (v) => cur() + ' ' + Math.round(Number(v || 0)).toLocaleString('en-US');
+    const short = (v) => { v = Number(v || 0); return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + 'k' : String(Math.round(v)); };
+    const pct = (v) => Math.round((v || 0) * 100) + '%';
+    const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' }); };
+    const localToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+    function toast(msg) {
+      const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+      clearTimeout(toast.tm); toast.tm = setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+
+    async function api(action, payload) {
+      const res = await fetch(window.APP_CONFIG.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, adminKey }, payload || {})) });
+      return res.json();
+    }
+
+    function showLogin(msg) {
+      $('app').classList.add('hidden');
+      $('loginView').classList.remove('hidden');
+      $('loginErr').textContent = msg || '';
+      ['refreshBtn', 'payBtnTop', 'logoutBtn', 'month'].forEach(id => $(id).classList.add('hidden'));
+    }
+
+    async function load() {
+      $('stamp').textContent = 'Loading…';
+      try {
+        const r = await api('dashboard', { month: $('month').value });
+        if (!r.ok) {
+          if (r.error === 'AUTH') { adminKey = ''; try { sessionStorage.removeItem(KEY); } catch (e) {} return showLogin('Wrong admin key.'); }
+          $('stamp').textContent = 'Error: ' + (r.detail || r.error); return;
+        }
+        D = r;
+        $('loginView').classList.add('hidden');
+        $('app').classList.remove('hidden');
+        ['refreshBtn', 'payBtnTop', 'logoutBtn', 'month'].forEach(id => $(id).classList.remove('hidden'));
+        if (!$('month').value) $('month').value = r.month;
+        renderAll();
+        $('stamp').textContent = 'Updated ' + new Date().toLocaleTimeString();
+      } catch (e) {
+        $('stamp').textContent = 'Could not reach the API – check API_URL in config.js and your internet.';
+        if (!D) showLogin('Could not reach the API. Check API_URL in config.js.');
+      }
+    }
+
+    function renderAll() {
+      const k = D.kpis;
+      $('company').textContent = D.company || 'Staff transport';
+      const mn = monthName(D.month);
+      $('kMonthName').textContent = mn; $('kMonthName2').textContent = mn;
+      $('kCollected').textContent = money(k.collectedMonth);
+      const rate = k.billedMonth ? k.collectedMonth / k.billedMonth : 0;
+      $('kRate').textContent = k.billedMonth ? pct(rate) : '–';
+      $('kRateBar').style.width = Math.min(100, rate * 100) + '%';
+      $('kBilled').textContent = money(k.billedMonth);
+      $('kToday').textContent = money(k.collectedToday);
+      $('kOutstanding').textContent = money(k.outstanding);
+      $('kOverdue').textContent = k.overdue; $('kDue').textContent = k.due; $('kCredit').textContent = money(k.credit);
+      $('kBoardedToday').textContent = Math.max(k.todayMorning, k.todayEvening);
+      $('kMorning').textContent = k.todayMorning; $('kEvening').textContent = k.todayEvening; $('kActive').textContent = k.activeEmployees;
+      $('kRides').textContent = k.ridesMonth.toLocaleString('en-US');
+      const serviceDays = D.daily.filter(d => d.morning + d.evening > 0).length;
+      $('kAvgDay').textContent = serviceDays ? Math.round(k.ridesMonth / serviceDays) : 0;
+      renderStrip(); renderCharts(); renderRecent(); renderBuses(); renderEmpFilters(); renderEmployees();
+    }
+
+    function renderStrip() {
+      const k = D.kpis;
+      const parts = [
+        { key: 'PAID', label: 'Paid', icon: '✓', n: k.paid, color: 'var(--good)' },
+        { key: 'DUE', label: 'Due (not late yet)', icon: '•', n: k.due, color: 'var(--warn)' },
+        { key: 'OVERDUE', label: 'Overdue', icon: '!', n: k.overdue, color: 'var(--bad)' },
+        { key: 'FREE', label: 'Free', icon: '–', n: k.free, color: 'var(--ref)' },
+      ].filter(p => p.n > 0);
+      const total = parts.reduce((s, p) => s + p.n, 0) || 1;
+      $('strip').innerHTML = parts.map(p => `<div style="width:${p.n / total * 100}%;background:${p.color}" title="${esc(p.label)}: ${p.n}"></div>`).join('') || '<div style="width:100%;background:var(--line)"></div>';
+      $('stripLegend').innerHTML = parts.map(p => `<span><i class="dot" style="background:${p.color}"></i>${p.icon} ${esc(p.label)} <b>${p.n}</b> (${Math.round(p.n / total * 100)}%)</span>`).join('');
+      $('statusSub').textContent = `${k.activeEmployees} active employees · monthly fee ${money(D.settings.monthlyFee)}, daily fee ${money(D.settings.dailyFee)} · monthly fee late after day ${D.settings.graceDays}`;
+    }
+
+    function baseOpts(yFmt) {
+      const grid = css('--line'), ink2 = css('--ink-2');
+      return {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: { backgroundColor: '#191f26', padding: 10, cornerRadius: 8, boxPadding: 4,
+            callbacks: { label: (c) => ' ' + c.dataset.label + ': ' + (yFmt ? yFmt(c.parsed.y) : c.parsed.y) } },
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: ink2, maxRotation: 0, autoSkip: true, autoSkipPadding: 6 }, border: { color: grid } },
+          y: { beginAtZero: true, grid: { color: grid }, border: { display: false },
+            ticks: { color: ink2, precision: 0, callback: (v) => yFmt ? short(v) : v } },
+        },
+      };
+    }
+
+    function mk(id, cfg) {
+      if (charts[id]) charts[id].destroy();
+      charts[id] = new Chart($(id), cfg);
+    }
+
+    function renderCharts() {
+      const days = D.daily.map(d => String(Number(d.date.slice(8))));
+      const bar = { borderRadius: 4, borderSkipped: 'start', maxBarThickness: 22 };
+      const surf = css('--surface');
+      $('boardTitle').textContent = 'Daily boardings · ' + monthName(D.month);
+      mk('boardChart', {
+        type: 'bar',
+        data: { labels: days, datasets: [
+          { label: 'Morning', data: D.daily.map(d => d.morning), backgroundColor: css('--s1'), borderColor: surf,
+            borderWidth: { top: 2 }, borderSkipped: 'start', maxBarThickness: 22, borderRadius: 0 },
+          { label: 'Evening', data: D.daily.map(d => d.evening), backgroundColor: css('--s2'), borderWidth: 0,
+            borderSkipped: false, maxBarThickness: 22, borderRadius: { topLeft: 4, topRight: 4, bottomLeft: 0, bottomRight: 0 } },
+        ] },
+        options: (() => { const o = baseOpts(); o.scales.x.stacked = true; o.scales.y.stacked = true;
+          o.plugins.tooltip.callbacks.title = (i) => D.daily[i[0].dataIndex].date; return o; })(),
+      });
+      mk('collChart', {
+        type: 'bar',
+        data: { labels: days, datasets: [Object.assign({ label: 'Collected', data: D.daily.map(d => d.collected), backgroundColor: css('--s3') }, bar)] },
+        options: (() => { const o = baseOpts(money); o.plugins.tooltip.callbacks.title = (i) => D.daily[i[0].dataIndex].date; return o; })(),
+      });
+      $('collSub').textContent = 'Received per day in ' + monthName(D.month) + ' · total ' + money(D.kpis.collectedMonth);
+      mk('trendChart', {
+        type: 'bar',
+        data: { labels: D.trend.map(t => monthName(t.month).split(' ')[0].slice(0, 3)), datasets: [
+          Object.assign({ label: 'Billed', data: D.trend.map(t => t.billed), backgroundColor: css('--ref') }, bar),
+          Object.assign({ label: 'Collected', data: D.trend.map(t => t.collected), backgroundColor: css('--s3') }, bar),
+        ] },
+        options: (() => { const o = baseOpts(money); o.datasets = { bar: { categoryPercentage: 0.7, barPercentage: 0.9 } }; return o; })(),
+      });
+    }
+
+    function renderRecent() {
+      const ps = D.recentPayments || [];
+      $('recentPays').innerHTML = ps.map(p => `<li><div class="who"><b>${esc(p.name || p.id)}</b> <span class="meta">${esc(p.id)}</span>
+        <div class="meta">${esc(p.date)} · ${esc(p.method || '')} · ${p.by === 'OFFICE' ? 'Office' : 'Bus ' + esc(p.by)}</div></div>
+        <div class="amt">${esc(money(p.amount))}</div></li>`).join('') || '<li class="meta">No payments recorded yet.</li>';
+    }
+
+    function renderBuses() {
+      const rows = D.buses;
+      const head = '<thead><tr><th>Bus</th><th>Route</th><th class="r">Today</th><th class="r">Rides</th><th class="r">Trips</th><th class="r">Avg load</th><th>Occupancy</th><th class="r">Cash collected</th></tr></thead>';
+      const body = rows.map(b => `<tr><td><b>${esc(b.id)}</b><div class="plan">${esc(b.number)}</div></td><td>${esc(b.route)}</td>
+        <td class="r">${b.today}</td><td class="r">${b.rides}</td><td class="r">${b.trips}</td><td class="r">${b.avgLoad.toFixed(1)}</td>
+        <td><div class="occ"><div class="bar"><i style="width:${Math.min(100, b.occupancy * 100)}%"></i></div><span>${pct(b.occupancy)}</span></div></td>
+        <td class="r">${esc(money(b.collected))}</td></tr>`).join('');
+      const office = `<tr><td><b>Office</b></td><td class="plan">Bank, salary deduction, office cash</td><td class="r">–</td><td class="r">–</td><td class="r">–</td><td class="r">–</td><td></td><td class="r">${esc(money(D.officeCollected))}</td></tr>`;
+      $('busTable').innerHTML = head + '<tbody>' + body + office + '</tbody>';
+      $('busSub').textContent = monthName(D.month) + ' · occupancy = riders ÷ (trips × seats)';
+    }
+
+    function renderEmpFilters() {
+      const buses = [...new Set(D.employees.map(e => e.bus).filter(Boolean))].sort();
+      const sel = $('fBus'), v = sel.value;
+      sel.innerHTML = '<option value="">All buses</option>' + buses.map(b => `<option>${esc(b)}</option>`).join('');
+      sel.value = buses.includes(v) ? v : '';
+      $('empList').innerHTML = D.employees.filter(e => e.active).map(e => `<option value="${esc(e.id)}">${esc(e.name)} · ${esc(e.dept)} · ${esc(e.bus)}</option>`).join('');
+    }
+
+    function filteredEmployees() {
+      const q = $('q').value.trim().toLowerCase(), st = $('fStatus').value, pl = $('fPlan').value, bus = $('fBus').value;
+      const list = D.employees.filter(e =>
+        (!q || (e.name + ' ' + e.id + ' ' + e.dept).toLowerCase().includes(q)) &&
+        (!st || e.status === st) && (!pl || e.plan === pl) && (!bus || e.bus === bus));
+      const c = sort.col, d = sort.dir;
+      return list.sort((a, b) => (typeof a[c] === 'number' ? (a[c] - b[c]) : String(a[c]).localeCompare(String(b[c]))) * d);
+    }
+
+    const COLS = [
+      ['name', 'Employee'], ['bus', 'Bus'], ['plan', 'Plan'], ['rideDaysMonth', 'Days ridden', 'r'],
+      ['billed', 'Billed', 'r'], ['paid', 'Paid', 'r'], ['balance', 'Balance', 'r'], ['status', 'Status'], ['lastPay', 'Last payment'],
+    ];
+
+    function renderEmployees() {
+      const list = filteredEmployees();
+      const arrow = (c) => sort.col === c ? (sort.dir > 0 ? ' ↑' : ' ↓') : '';
+      const head = '<thead><tr>' + COLS.map(([c, l, cls]) => `<th class="sortable ${cls || ''}" data-col="${c}">${l}${arrow(c)}</th>`).join('') + '<th></th></tr></thead>';
+      const icon = { PAID: '✓', DUE: '•', OVERDUE: '!', FREE: '–' };
+      const body = list.slice(0, 400).map(e => `<tr>
+        <td><b>${esc(e.name)}</b><div class="plan">${esc(e.id)} · ${esc(e.dept)}${e.active ? '' : ' · inactive'}</div></td>
+        <td class="hide-m">${esc(e.bus)}</td>
+        <td class="hide-m"><span class="plan">${esc(e.plan)}</span><div class="plan">${e.plan === 'FREE' ? '' : esc(money(e.fee)) + (e.plan === 'DAILY' ? '/day' : '/month')}</div></td>
+        <td class="r hide-m">${e.rideDaysMonth}</td>
+        <td class="r hide-m">${esc(money(e.billed))}</td>
+        <td class="r hide-m">${esc(money(e.paid))}</td>
+        <td class="r ${e.balance > 0 ? 'pos' : e.balance < 0 ? 'neg' : ''}">${esc(money(e.balance))}</td>
+        <td><span class="badge b-${esc(e.status)}">${icon[e.status] || ''} ${esc(e.status)}</span></td>
+        <td class="hide-m">${esc(e.lastPay || '–')}</td>
+        <td><button class="rowbtn" data-pay="${esc(e.id)}">+ Pay</button></td></tr>`).join('');
+      $('empTable').innerHTML = head + '<tbody>' + (body || '<tr><td colspan="10" class="plan">No employees match.</td></tr>') + '</tbody>';
+      const owed = list.reduce((s, e) => s + Math.max(0, e.balance), 0);
+      $('empCount').textContent = list.length + ' employee' + (list.length === 1 ? '' : 's') + (list.length > 400 ? ' (first 400 shown – narrow the filters)' : '');
+      $('empTotals').textContent = 'Owed by this list: ' + money(owed);
+    }
+
+    function csv() {
+      const list = filteredEmployees();
+      const cols = ['id', 'name', 'dept', 'bus', 'phone', 'plan', 'fee', 'rideDaysMonth', 'billed', 'paid', 'balance', 'status', 'lastPay', 'lastRide'];
+      const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const text = [cols.join(',')].concat(list.map(e => cols.map(c => q(e[c])).join(','))).join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' }));
+      a.download = 'transport-balances-' + D.month + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+
+    /* ---- record payment ---- */
+    function findEmp(v) {
+      v = String(v || '').trim().toUpperCase();
+      return D.employees.find(e => e.id.toUpperCase() === v) || D.employees.find(e => e.name.toUpperCase() === v);
+    }
+    function updatePayInfo() {
+      const e = findEmp($('pEmp').value);
+      if (!e) { $('pInfo').textContent = 'Choose an employee to see their balance.'; $('pQuick').innerHTML = ''; return; }
+      $('pInfo').innerHTML = `<b>${esc(e.name)}</b> · ${esc(e.plan)} · Bus ${esc(e.bus)}<br>Balance: <b class="${e.balance > 0 ? 'pos' : 'neg'}">${esc(money(e.balance))}</b> · <span class="badge b-${esc(e.status)}">${esc(e.status)}</span>`;
+      const opts = [];
+      if (e.balance > 0) opts.push([e.balance, 'Full balance']);
+      if (e.fee > 0) opts.push([e.fee, e.plan === 'DAILY' ? '1 day' : '1 month']);
+      if (e.plan === 'DAILY' && e.fee > 0) opts.push([e.fee * 22, '22 days']);
+      $('pQuick').innerHTML = opts.map(([v, l]) => `<button type="button" data-v="${v}">${esc(l)} · ${esc(money(v))}</button>`).join('');
+      if (!$('pAmount').value && e.balance > 0) $('pAmount').value = e.balance;
+    }
+    function openPay(id) {
+      $('payForm').reset(); $('pErr').textContent = '';
+      $('pDate').value = localToday();
+      if (id) $('pEmp').value = id;
+      updatePayInfo();
+      $('payDlg').showModal();
+      (id ? $('pAmount') : $('pEmp')).focus();
+    }
+    async function savePay(ev) {
+      ev.preventDefault();
+      const e = findEmp($('pEmp').value);
+      if (!e) { $('pErr').textContent = 'Pick an employee from the list.'; return; }
+      const amount = parseFloat($('pAmount').value);
+      if (!(amount > 0)) { $('pErr').textContent = 'Enter an amount.'; return; }
+      $('pSave').disabled = true; $('pErr').textContent = '';
+      try {
+        const r = await api('recordPayment', { empId: e.id, amount, method: $('pMethod').value, date: $('pDate').value,
+          reference: $('pRef').value, notes: $('pNotes').value, clientId: 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) });
+        if (!r.ok) { $('pErr').textContent = 'Not saved: ' + (r.error || 'error'); return; }
+        $('payDlg').close();
+        toast('Saved ' + money(amount) + ' for ' + e.name);
+        load();
+      } catch (err) {
+        $('pErr').textContent = 'No connection – payment not saved.';
+      } finally { $('pSave').disabled = false; }
+    }
+
+    /* ---- events ---- */
+    $('loginForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      adminKey = $('adminKey').value.trim();
+      try { sessionStorage.setItem(KEY, adminKey); } catch (err) {}
+      load();
+    });
+    $('refreshBtn').addEventListener('click', load);
+    $('month').addEventListener('change', load);
+    $('logoutBtn').addEventListener('click', () => { adminKey = ''; try { sessionStorage.removeItem(KEY); } catch (e) {} D = null; showLogin(''); });
+    $('payBtnTop').addEventListener('click', () => openPay(''));
+    $('pCancel').addEventListener('click', () => $('payDlg').close());
+    $('payForm').addEventListener('submit', savePay);
+    $('pEmp').addEventListener('input', () => { $('pAmount').value = ''; updatePayInfo(); });
+    $('pQuick').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) $('pAmount').value = b.dataset.v; });
+    ['q', 'fStatus', 'fPlan', 'fBus'].forEach(id => $(id).addEventListener('input', renderEmployees));
+    $('csvBtn').addEventListener('click', csv);
+    $('empTable').addEventListener('click', (e) => {
+      const p = e.target.closest('[data-pay]'); if (p) return openPay(p.dataset.pay);
+      const th = e.target.closest('th[data-col]');
+      if (th) { const c = th.dataset.col; sort = { col: c, dir: sort.col === c ? -sort.dir : (['name', 'bus', 'plan', 'status', 'lastPay'].includes(c) ? 1 : -1) }; renderEmployees(); }
+    });
+    $('showOverdue').addEventListener('click', () => {
+      $('fStatus').value = 'OVERDUE'; renderEmployees();
+      $('empSection').scrollIntoView({ behavior: 'smooth' });
+    });
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => D && renderCharts());
+    setInterval(() => { if (D && document.visibilityState === 'visible') load(); }, 5 * 60000);
+
+    if (adminKey) load(); else showLogin('');
+  }
+  </script>
+</body>
+</html>

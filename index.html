@@ -45,7 +45,8 @@
 
     <div class="counts">
       <div class="count-box"><div id="tripName" class="small muted">Morning trip</div><div id="tripCount" class="big">0</div><div class="small muted">boarded</div></div>
-      <div class="count-box"><div class="small muted">Waiting to sync</div><div id="queueCount" class="big">0</div><div id="syncState" class="small muted">—</div></div>
+      <div class="count-box" id="cashBox"><div class="small muted">Cash today</div><div id="cashToday" class="big mid">0</div><div id="cashCount" class="small muted">0 payments</div></div>
+      <div class="count-box"><div class="small muted">To sync</div><div id="queueCount" class="big">0</div><div id="syncState" class="small muted">—</div></div>
     </div>
 
     <div id="reader" class="reader"></div>
@@ -54,7 +55,19 @@
     <div id="result" class="result idle">
       <div id="resTitle" class="res-title">Ready</div>
       <div id="resSub" class="res-sub">Scan an employee QR card</div>
+      <div id="resPay" class="res-pay hidden"></div>
     </div>
+
+    <form id="collectForm" class="collect hidden" autocomplete="off">
+      <div class="collect-title">Collect payment from <b id="collectName">—</b></div>
+      <div class="collect-row">
+        <span id="collectCur" class="cur">Rs.</span>
+        <input id="collectAmount" type="number" inputmode="decimal" min="1" step="any" required>
+        <button type="submit" class="btn primary">Cash received</button>
+      </div>
+      <div class="collect-quick" id="collectQuick"></div>
+      <button type="button" id="collectSkip" class="btn ghost small-btn">Not now</button>
+    </form>
 
     <form id="manualForm" class="manual" autocomplete="off">
       <input id="codeInput" placeholder="Employee ID or hardware-scanner input" autocapitalize="characters">
