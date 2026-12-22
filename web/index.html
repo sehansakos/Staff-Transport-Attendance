@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#1f3b57">
+  <title>Bus Scanner</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============ LOGIN ============ -->
+  <section id="loginView" class="view">
+    <div class="card login">
+      <img src="icons/icon-192.png" alt="" class="logo">
+      <h1>Staff Transport Scanner</h1>
+      <p class="muted">Log in with the Bus ID and device PIN from the Buses sheet.</p>
+      <form id="loginForm" autocomplete="off">
+        <label>Bus ID
+          <input id="busId" required placeholder="BUS01" autocapitalize="characters">
+        </label>
+        <label>Device PIN
+          <input id="pin" required type="password" inputmode="numeric" placeholder="••••">
+        </label>
+        <button type="submit" id="loginBtn" class="btn primary">Log in</button>
+        <p id="loginMsg" class="msg"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ SCANNER ============ -->
+  <section id="scanView" class="view hidden">
+    <header class="topbar">
+      <div>
+        <div id="busTitle" class="bus-title">BUS01</div>
+        <div id="routeTitle" class="muted small">Route</div>
+      </div>
+      <div class="right">
+        <span id="netBadge" class="badge">Online</span>
+        <button id="menuBtn" class="icon-btn" aria-label="Menu">⋮</button>
+      </div>
+    </header>
+
+    <div class="counts">
+      <div class="count-box"><div id="tripName" class="small muted">Morning trip</div><div id="tripCount" class="big">0</div><div class="small muted">boarded</div></div>
+      <div class="count-box"><div class="small muted">Waiting to sync</div><div id="queueCount" class="big">0</div><div id="syncState" class="small muted">—</div></div>
+    </div>
+
+    <div id="reader" class="reader"></div>
+    <button id="camBtn" class="btn primary wide">Start camera</button>
+
+    <div id="result" class="result idle">
+      <div id="resTitle" class="res-title">Ready</div>
+      <div id="resSub" class="res-sub">Scan an employee QR card</div>
+    </div>
+
+    <form id="manualForm" class="manual" autocomplete="off">
+      <input id="codeInput" placeholder="Employee ID or hardware-scanner input" autocapitalize="characters">
+      <button class="btn">Add</button>
+    </form>
+
+    <h3 class="section">Recent scans</h3>
+    <ul id="recentList" class="recent"></ul>
+  </section>
+
+  <!-- ============ MENU ============ -->
+  <div id="menu" class="sheet hidden">
+    <div class="sheet-inner">
+      <button id="syncNowBtn" class="btn wide">Sync now</button>
+      <button id="rosterBtn" class="btn wide">Refresh employee list</button>
+      <button id="logoutBtn" class="btn danger wide">Log out</button>
+      <button id="closeMenuBtn" class="btn ghost wide">Close</button>
+      <p id="rosterInfo" class="small muted"></p>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="vendor/html5-qrcode.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
